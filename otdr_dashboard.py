@@ -336,13 +336,27 @@ def extract_otdr_features(data_row):
             return None
     return None
 
-def preprocess_for_model(data_row, debug=False, model=None, scaler=None):
+def preprocess_for_model(data_row, debug=False, model=None, scaler=None, model_type=None):
     """Preprocess data for model prediction with StandardScaler normalization - handles both hierarchical and flat model inputs"""
     try:
         # Check if model has hierarchical inputs (like your training code)
         has_hierarchical_inputs = False
         if model is not None:
             try:
+                if model_type == 'position' or model_type=='loss':
+            
+                    features = ['SNR'] + [f'P{i}' for i in range(1, 31)]
+                    input_features = []
+                    for col in features:
+                        if col in data_row:
+                            input_features.append(float(data_row[col]))
+                        else:
+                            st.error(f"Missing column: {col}")
+                            return None
+                    input_data = np.array(input_features).reshape(1, -1)
+                    if debug:
+                        st.write(f"**Debug Info (Position Model):** Raw input features: {input_features}")
+                    return input_data
                 # Check if model has multiple named inputs (OTDR_trace, SNR)
                 if hasattr(model, 'input_names') and len(model.input_names) > 1:
                     has_hierarchical_inputs = True
@@ -365,8 +379,6 @@ def preprocess_for_model(data_row, debug=False, model=None, scaler=None):
         # Combine and normalize features as per your training pipeline
         snr_features = np.array([snr_value])
         otdr_features_array = np.array(otdr_features)
-        if(model=='position'):
-            return (snr_features+ otdr_features_array).reshape(1, -1)
         if debug:
             st.write(f"**Debug Info:** Raw SNR: {snr_value:.3f}")
             st.write(f"**Debug Info:** Raw OTDR trace points: {len(otdr_features)}")
@@ -527,8 +539,10 @@ def predict_with_model(model, input_data, prediction_type, debug=False):
                     return {'prediction': pred_label}
             
             elif prediction_type in ['position', 'reflectance', 'loss']:
+                print(pred)
                 prediction_value = float(pred[0][0])
                 if prediction_type == 'position':
+                    print("Position prediction value:", prediction_value)
                     # Post-process for position prediction (normalize to 0-1)
                     position = np.clip(prediction_value, 0, 1)
                     return {'prediction': position}
@@ -1229,8 +1243,14 @@ with col2:
                             
                             # Position Localization  
                             if models_status['position']:
-                                input_features = preprocess_for_model(st.session_state.input_data, model=st.session_state.loaded_models.get('position'), scaler=st.session_state.scaler)
-                                pos_result = predict_with_model(st.session_state.loaded_models['position'], input_features, 'position')
+                                input_features = preprocess_for_model(
+    st.session_state.input_data,
+    model=st.session_state.loaded_models['position'],
+    scaler=None,  # force no scaling
+    debug=debug_mode,
+    model_type='position'   # <-- this needs to be added
+)
+                                pos_result = predict_with_model(st.session_state.loaded_models['position'], input_features, 'position', debug=debug_mode)
                                 if pos_result is not None:
                                     predictions['position'] = {
                                         'value': float(pos_result['prediction']),
@@ -1248,7 +1268,13 @@ with col2:
                             
                             # Loss Analysis
                             if models_status['loss']:
-                                input_features = preprocess_for_model(st.session_state.input_data, model=st.session_state.loaded_models.get('loss'), scaler=st.session_state.scaler)
+                                input_features = preprocess_for_model(
+    st.session_state.input_data,
+    model=st.session_state.loaded_models['loss'],
+    scaler=None,  # force no scaling
+    debug=debug_mode,
+    model_type='loss'   # <-- this needs to be added
+)
                                 loss_result = predict_with_model(st.session_state.loaded_models['loss'], input_features, 'loss')
                                 if loss_result is not None:
                                     predictions['loss'] = {
